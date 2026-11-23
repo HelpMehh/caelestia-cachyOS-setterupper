@@ -754,6 +754,68 @@ step_qt_rebuild() {
     fi
 }
 
+# ---------------------------------------------------------------------------
+# Libraries the shell's AUR packages were built against
+#
+# The same problem as with Qt, for any other library. An AUR package is linked
+# to the exact version of each library it was built with (libsndio.so.7, say).
+# When a system update brings a version with a new number, the old file is
+# gone and the package can no longer load. One library missing under libcava
+# was enough to stop the whole shell from starting -- no bar, no lock screen.
+# Rebuilding the package links it to the new version.
+# ---------------------------------------------------------------------------
+
+# In build order: a library before the packages that use it.
+SHELL_AUR_PKGS=(libcava qt6-m3shapes-git quickshell-git caelestia-shell)
+
+# shell_missing_libs -> "package library" for each library that a program or
+# library from one of those packages links to directly and that can't be
+# found. A package that only reaches the missing library through another one
+# isn't listed: rebuilding the one that links to it is enough.
+shell_missing_libs() {
+    local p f lib needed
+    for p in "${SHELL_AUR_PKGS[@]}"; do
+        [[ "$(pacman -Qq "$p" 2>/dev/null)" == "$p" ]] || continue
+        while read -r f; do
+            [[ -f "$f" && ! -L "$f" ]] || continue
+            [[ -x "$f" || "$f" == *.so || "$f" == *.so.* ]] || continue
+            # The libraries it links to itself; fails for files that aren't programs.
+            needed=$(LC_ALL=C readelf -d "$f" 2>/dev/null | sed -n 's/.*(NEEDED).*\[\(.*\)\]$/\1/p') || continue
+            [[ -n "$needed" ]] || continue
+            while read -r lib; do
+                if grep -qxF -- "$lib" <<<"$needed"; then printf '%s %s\n' "$p" "$lib"; fi
+            done < <(LC_ALL=C ldd "$f" 2>/dev/null | awk '$2 == "=>" && $3 == "not" { print $1 }')
+        done < <(pacman -Qlq "$p" 2>/dev/null) | sort -u
+    done
+}
+
+step_shell_libs() {
+    local missing p lib pkgs=()
+    missing=$(shell_missing_libs)
+    [[ -n "$missing" ]] || return 0
+
+    log "Rebuilding the shell's packages for updated libraries"
+    while read -r p lib; do
+        info "$p was built against $lib, which an update has replaced"
+    done <<<"$missing"
+    info "Without a rebuild the bar and lock screen may not start. This takes a minute or two."
+    mapfile -t pkgs < <(awk '{ print "aur/" $1 }' <<<"$missing" | uniq)
+    local flags; mapfile -t flags < <(aur_flags)
+    if paru -S --rebuild "${flags[@]}" "${pkgs[@]}"; then
+        SHELL_CHANGED=1
+        missing=$(shell_missing_libs)
+        if [[ -z "$missing" ]]; then
+            info "rebuilt ${pkgs[*]#aur/}"
+            return 0
+        fi
+        warn "Rebuilt, but still missing: $(awk '{ printf "%s%s (%s)", sep, $2, $1; sep = ", " }' <<<"$missing")."
+        warn "The package itself probably needs an update from its maintainer; try again in a few days."
+    else
+        warn "The rebuild did not finish. If the bar or lock screen fails to start, run:"
+        warn "    paru -S --rebuild ${pkgs[*]}"
+    fi
+}
+
 step_quickshell() {
     log "Quickshell"
     if installed noctalia-qs; then
@@ -2306,6 +2368,7 @@ mode_install() {
     step_system_files
     step_quickshell
     step_caelestia
+    step_shell_libs
     step_patch_shell --enable
     step_user_config
     step_scheme --write-default
@@ -2410,6 +2473,10 @@ update_restart() {
 
 # The rest of an update, once the system and caelestia-setup are up to date.
 update_finish() {
+    # Here rather than next to step_qt_rebuild, so that it already runs on the
+    # update that installs this version (see update_restart). Before the
+    # patching, because a rebuilt caelestia-shell needs patching again.
+    step_shell_libs
     step_patch_shell
     if (( SHELL_CHANGED )); then restart_shell; fi
     # Also on computers set up before these existed.
@@ -2469,6 +2536,15 @@ mode_check() {
     fi
     if [[ -r "$QT_STAMP" ]]; then
         check "Quickshell was built for the installed Qt ($(qt_version))" test "$(cat "$QT_STAMP")" = "$(qt_version)"
+    fi
+    local libs_missing
+    libs_missing=$(shell_missing_libs)
+    if [[ -z "$libs_missing" ]]; then
+        pass "the shell's AUR packages find all their libraries"
+    else
+        fail "the shell's AUR packages miss libraries an update replaced: $(awk '{ printf "%s%s needs %s", sep, $1, $2; sep = ", " }' <<<"$libs_missing")"
+        note "The bar and lock screen can't start like this. Fix: caelestia-setup update"
+        note "or rebuild by hand: paru -S --rebuild $(awk '{ print "aur/" $1 }' <<<"$libs_missing" | uniq | tr '\n' ' ')"
     fi
     check "shell installed in $SHELL_DIR" test -f "$SHELL_DIR/shell.qml"
     check "Caelestia's files installed (dots)" test -f "$DOTS_STATE"

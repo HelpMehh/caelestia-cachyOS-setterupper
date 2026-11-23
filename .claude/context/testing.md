@@ -38,6 +38,12 @@ to restore.
   Qt. Still to see for real: the lock screen without the picture, and that
   switching `lock.showFace` in `extras.json` while locked applies at once.
 
+- v28's rebuild for replaced libraries: `shell_missing_libs` was tested with
+  `set -Eeuo pipefail` on the real system (nothing missing) and on a fake
+  library whose dependency was deleted (reported; a program that only reaches
+  it through that library isn't). Still to see for real: an update that
+  finds a broken package and rebuilds it, then restarts the shell.
+
 ## Bugs found by fresh installs
 
 None recorded yet. Add each one here with its status, and remove it once

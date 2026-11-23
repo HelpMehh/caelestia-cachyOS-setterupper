@@ -63,6 +63,13 @@
   portal request activated power-profiles-daemon, which waited about 8 s on
   `plymouth-quit-wait`. The fix there was masking power-profiles-daemon and
   dropping `splash` from the kernel command line.
+- **A library's new major version breaks AUR packages built against it**
+  (Nov 2026: `sndio` went from `libsndio.so.7` to `.so.9`, and `libcava` and
+  with it the whole shell stopped loading). `qs -c caelestia` in a terminal
+  shows the "cannot open shared object file" error. CachyOS's
+  `checkrebuild` (rebuild-detector) lists affected packages but also flags
+  packages that only reach the library indirectly; `shell_missing_libs`
+  reports only direct links, so it rebuilds just what's needed.
 - **Qt half-published:** a new Qt once arrived in the repos only partly
   published and broke the shell. Since v9 the update holds back while that's
   the case.

@@ -66,7 +66,10 @@ package. Press `q` to close it and `y` to continue.
   the Desktop.
 - A hook that puts these additions back after every Caelestia update.
 - `caelestia-setup update` rebuilds Quickshell when a system update brings a
-  newer Qt, which would otherwise leave you without a bar or lock screen.
+  newer Qt, which would otherwise leave you without a bar or lock screen. It
+  also rebuilds any of the shell's AUR packages (`libcava`,
+  `qt6-m3shapes-git`, `quickshell-git`, `caelestia-shell`) whose libraries an
+  update replaced with a new version.
 - `caelestia-setup update` looks at what a system update would change before
   running it. Qt is published as many packages that only work at one version;
   if the package servers hold a new Qt half-published, the system update is
@@ -288,6 +291,9 @@ The result is saved as `machines/<computer>.lua` and can be edited by hand.
   "Qt's packages are at mixed versions" means the update caught a new Qt
   half-published; the check prints the command that puts it right. (To skip
   the look-ahead described above, set `CS_SKIP_QT_CHECK=1`.)
+  "The shell's AUR packages miss libraries an update replaced" means one of
+  them needs a rebuild; `caelestia-setup update` does it, and the check also
+  prints the `paru` command to do it by hand.
 - If the lock screen or bar misbehaves after an update, press Ctrl+Alt+F3,
   log in, run `caelestia-setup unpatch`, then `systemctl reboot`.
 - If the monitors stay black after a Sunshine stream, your programs are still

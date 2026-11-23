@@ -4,6 +4,17 @@ What each version of `caelestia-setup` changed, newest first. Install a new
 version with `caelestia-setup update`. Versions before v9 aren't listed here;
 see the git history.
 
+## v28
+
+- `caelestia-setup update` now also rebuilds the shell's AUR packages when an
+  update replaces a library they were built against. A system update moved
+  `sndio` to a new version, `libcava` could no longer load, and the shell
+  didn't start after the next login, so there was no bar and no lock screen.
+  Until now only a new Qt triggered a rebuild.
+- `caelestia-setup check` has a new line: "the shell's AUR packages find all
+  their libraries". When it fails, it names the package and the missing
+  library, and prints the command that fixes it.
+
 ## v27
 
 - The lock video's sound can be turned down: set `lock.videoVolume` in
