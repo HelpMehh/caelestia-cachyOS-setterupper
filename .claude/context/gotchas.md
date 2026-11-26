@@ -48,7 +48,8 @@
 ## CachyOS and hardware
 
 - **`sshd` isn't enabled by default** on CachyOS. Any SSH feature must enable
-  it explicitly.
+  it explicitly. Incoming SSH (set-up, what works in an SSH session) is in
+  `sunshine.md`.
 - **Dual-boot next to Windows:** Windows keeps the hardware clock in local
   time. The CachyOS installer's pacman keyring step can then fail with "key
   created … seconds in the future". Fix: recreate the keyring once the clock
