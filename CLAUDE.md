@@ -59,7 +59,7 @@ any hardware**. CachyOS's Hyprland edition is the only requirement.
   (`receive.denyCurrentBranch updateInstead`). That only works when the
   working tree is **clean**. If a task starts with uncommitted changes, point
   that out before starting.
-- **Versions** are counted per change set. **Latest released: v27.** Mention
+- **Versions** are counted per change set. **Latest released: v28.** Mention
   the version when summarising a change set, and add an entry to
   `CHANGELOG.md` for each new one.
 - **One conversation per task or sub-task.** For larger changes, one
@@ -112,6 +112,7 @@ Read a file when the task touches its subject.
 |---|---|
 | `design-decisions.md` | Changing shell patches, login/lock at boot, monitors, browser theming, colour scheme, Discord or special-workspace grids. Explains *why* they work the way they do. |
 | `sunshine.md` | Anything to do with Sunshine, game streaming, pairing or remote connections, the virtual display, ufw rules, idle/lock/suspend behaviour, Wake-on-LAN, or logging in to the PC over SSH. |
+| `sunshine-issues.md` | Any Sunshine problem report, or when the maintainer comes back with a new dated one. Raw observations, newest first; add new reports there. |
 | `nvidia-browsers.md` | Adding NVIDIA-specific steps, or debugging Chrome/Brave/WebKit rendering or video. |
 | `gotchas.md` | Debugging, touching the `update` flow or self-update, special-workspace toggles, SSH, dual-boot, disk or boot-speed issues. |
 | `testing.md` | Testing a change, planning a test run, or after a fresh install exposed bugs. |
