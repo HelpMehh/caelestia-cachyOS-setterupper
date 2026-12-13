@@ -111,7 +111,7 @@ Read a file when the task touches its subject.
 | File | Read when |
 |---|---|
 | `design-decisions.md` | Changing shell patches, login/lock at boot, monitors, browser theming, colour scheme, Discord or special-workspace grids. Explains *why* they work the way they do. |
-| `sunshine.md` | Anything to do with Sunshine, game streaming, pairing or remote connections, the virtual display, ufw rules, idle/lock/suspend behaviour, Wake-on-LAN, or logging in to the PC over SSH. |
+| `sunshine.md` | Anything to do with Sunshine, game streaming, pairing or remote connections, Tailscale, the virtual display, ufw rules, idle/lock/suspend behaviour, Wake-on-LAN, or logging in to the PC over SSH. |
 | `sunshine-issues.md` | Any Sunshine problem report, or when the maintainer comes back with a new dated one. Raw observations, newest first; add new reports there. |
 | `nvidia-browsers.md` | Adding NVIDIA-specific steps, or debugging Chrome/Brave/WebKit rendering or video. |
 | `gotchas.md` | Debugging, touching the `update` flow or self-update, special-workspace toggles, SSH, dual-boot, disk or boot-speed issues. |

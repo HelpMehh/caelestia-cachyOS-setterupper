@@ -44,6 +44,17 @@ to restore.
   it through that library isn't). Still to see for real: an update that
   finds a broken package and rebuilds it, then restarts the shell.
 
+- v29's Tailscale option: the firewall rules for all three modes, the
+  `sunshine.conf` UPnP edits, status parsing, the install question, the
+  one-time switch offer in `update` (yes and default no) and the `check`
+  lines were tested with `sudo`, `systemctl`, `pacman` and `tailscale`
+  stubbed out, and every ufw rule form was parsed with ufw's own parser.
+  Still to see for real: `tailscale status --json` as a normal user, the
+  sign-in link and QR code, a phone on mobile data streaming at the
+  Tailscale address (`direct` in `tailscale status`), an already-paired
+  phone staying paired, the open-ports rules and `upnp = enabled` gone after
+  switching, and `check` while signed out.
+
 ## Bugs found by fresh installs
 
 None recorded yet. Add each one here with its status, and remove it once

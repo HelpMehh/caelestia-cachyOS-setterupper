@@ -28,6 +28,7 @@ what it is about to do, and waits for your go-ahead:
 | Browser | Firefox, Chrome, Brave, Opera or none. Firefox, Chrome and Brave follow the desktop colours. |
 | Sunshine | Stream this desktop to a phone, tablet or TV with the Moonlight app. |
 | Sunshine from outside | Only with Sunshine: also allow streaming over the internet (mobile data, another house). Default no. |
+| Tailscale | Only with streaming from outside: go through [Tailscale](#streaming-from-outside-your-home) and keep Sunshine closed to the internet. Default yes. |
 | Lock at boot | Log in automatically and show the lock screen straight away. Say no on a laptop. |
 | Profile picture on the lock screen | Show `~/.face` above the password box. Say no to give a lock video more room. Default yes. |
 | Extra apps | Apps Caelestia can install and theme (Neovim, Spotify, VS Code...), and MyBudget. |
@@ -53,6 +54,8 @@ package. Press `q` to close it and `y` to continue.
   put `hl.config({ render = { cm_auto_hdr = 1 } })` in `hypr-user.lua`.
 - Optional: Sunshine with a virtual display sized to the device you stream to.
   Your real monitors switch off during a stream and come back afterwards.
+  From outside your home it can go through Tailscale, so nothing is opened
+  to the internet.
 - Optional: Chrome or Brave follow the wallpaper's colours; Chrome's new tab
   page shows the wallpaper.
 - Files open in terminal apps (Neovim and the like) from Thunar, instead of
@@ -98,6 +101,56 @@ up a budget; after that the same key opens that file. The workspace is a
 `"budget"` toggle in `cli.json` and one line in `hypr-user.lua`, added only
 if you have neither yet. If Super+B is already taken, you're told how to
 pick another key.
+
+## Streaming from outside your home
+
+Sunshine can be reached from outside your home network in two ways. The
+installer asks which, once you've said yes to streaming from outside.
+
+**Through Tailscale (recommended).** [Tailscale](https://tailscale.com) is a
+private network between your own devices, on top of whatever connection
+each one has. Sunshine stays closed to the internet: only devices signed in
+to your Tailscale account can reach it. The installer installs Tailscale and
+shows a link and a QR code to sign this computer in; signing in the first
+time creates a free account. Then, on each phone or computer you stream to:
+
+1. Install the Tailscale app and sign in with the same account.
+2. In Moonlight, add a PC (the **+** button) with this computer's Tailscale
+   address (`100.x.y.z`; the installer prints it, and `tailscale ip -4` shows
+   it again). A device that's already paired should stay paired; if it asks,
+   pair it as usual.
+
+Tailscale signs a computer out after 180 days unless you switch that off. In
+[Tailscale's admin page](https://login.tailscale.com/admin/machines), click
+the **...** next to this computer and choose **Disable key expiry**.
+`caelestia-setup check` reminds you while it's on.
+
+Your Tailscale devices can reach everything on this computer that listens
+on the network, not just Sunshine: its settings page (which still asks for
+Sunshine's login), and SSH if you've switched that on. Tailscale lets its own
+traffic past the firewall by design. To reach this computer directly
+rather than through Tailscale's slower relays, Tailscale's own port (UDP
+41641 by default) is open to the internet. It answers nothing except
+Tailscale's encrypted traffic.
+
+**With open ports.** Sunshine's ports are opened to the whole internet, and
+Sunshine asks your router to pass them on (UPnP). Pairing (a PIN, then a
+certificate per device) is what keeps strangers out. Use this only for
+devices that can't run Tailscale.
+
+**Switching an existing set-up.** If you stream from outside with open
+ports, the next `caelestia-setup update` asks once whether to switch to
+Tailscale (default no, so nothing changes by surprise). Saying yes installs
+Tailscale, signs this computer in, and then closes Sunshine's ports to the
+internet again. Your answer is kept in `setup-answers` as `tailscale=yes` or
+`tailscale=no`; change it there and run `caelestia-setup update` to switch
+later.
+
+If streams from outside stutter or freeze, run `tailscale status` on this
+computer while the phone is connected. Its line should say `direct`. `relay`
+means Tailscale couldn't connect the two directly, and relays are too slow
+for streaming. Whether it can depends on the networks at both ends, so try
+another one (Wi-Fi instead of mobile data) to see if that's the cause.
 
 ## Updating
 
@@ -166,7 +219,8 @@ update. Missing ones are offered for installation when CachyOS's own
 repositories have them under the same name; others are listed for you to
 install yourself.
 
-Not included: Sunshine's paired devices and login, and your browser profile.
+Not included: Sunshine's paired devices and login, Tailscale's sign-in (a
+reinstall asks you to sign in again), and your browser profile.
 GitHub refuses single files over 100 MB.
 
 To use a lock video, put the file in `~/.config/caelestia/assets/` and set it
@@ -253,12 +307,20 @@ So you know what you are running:
   browser's theme colour without a password. The helper accepts a colour and
   nothing else.
 - With Sunshine: installs it from CachyOS's repositories, and opens its ports
-  to home network addresses if the firewall is on. If you chose streaming
-  from outside, the ports are opened to every address instead, and Sunshine
-  is set to ask the router to pass them on (UPnP). Its settings page stays
-  reachable from the computer itself only. Pairing (a PIN, then a certificate
-  per device) is what keeps strangers out; a VPN is the safer alternative.
-  With streaming from outside, Caelestia's sleep-when-idle is also set to
+  to home network addresses if the firewall is on. Its settings page stays
+  reachable from the computer itself only (and from your Tailscale devices,
+  with Tailscale).
+- With streaming from outside through Tailscale: installs Tailscale from the
+  official repositories, starts its service and signs this computer in to
+  your Tailscale account. Opens Sunshine's ports to your Tailscale devices,
+  and Tailscale's own port (UDP 41641) to every address. Removes the
+  `upnp = enabled` line an open-ports set-up added to `sunshine.conf`.
+- With streaming from outside with open ports: Sunshine's ports are opened to
+  every address, and Sunshine is set to ask the router to pass them on
+  (UPnP). Pairing (a PIN, then a certificate per device) is what keeps
+  strangers out.
+- Either way, the firewall accepts the router's UPnP answers (from port 1900
+  on the home network), and Caelestia's sleep-when-idle is set to
   skip while plugged in, so the computer stays reachable: a desktop no longer
   sleeps when idle, a laptop only on battery. To get it back, remove
   `"inhibitWhenCharging": true` from the sleep entry under
@@ -300,3 +362,6 @@ The result is saved as `machines/<computer>.lua` and can be edited by hand.
   running. Press Ctrl+Alt+F3, log in, run
   `rm -f $XDG_RUNTIME_DIR/sunshine_vd.lua` and then `hyprctl -i 0 reload`,
   and go back with Ctrl+Alt+F1 (or F2).
+- If streaming from outside through Tailscale stops working,
+  `caelestia-setup check` says whether this computer is still connected to
+  Tailscale. `sudo tailscale up` signs it in again.

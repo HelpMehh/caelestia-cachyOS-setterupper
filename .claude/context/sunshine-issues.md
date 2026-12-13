@@ -17,6 +17,9 @@ The more of these an entry has, the easier the cause is to find.
 
 - **When:** date and rough time (the journal is searched by time).
 - **Network:** home Wi-Fi, mobile data, or both; signal strength if known.
+  Through Tailscale or open ports? With Tailscale, whether
+  `tailscale status` on the PC showed the phone as `direct` or `relay`
+  during the stream (relay is too slow for streaming).
 - **PC state:** locked, logged in, screens on or off, how long since boot.
 - **Moonlight settings on the phone:** resolution, frame rate, video
   bitrate, codec (H.264 / HEVC / AV1), HDR on or off.

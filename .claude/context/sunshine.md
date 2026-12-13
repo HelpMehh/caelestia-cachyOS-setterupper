@@ -1,14 +1,16 @@
 # Sunshine (game streaming) and remote access
 
 Everything about streaming the desktop with Sunshine to Moonlight-style
-clients, and about reaching the PC over SSH. Facts marked *untested* are
-general Linux behaviour that hasn't been checked on a real install yet.
+clients, about reaching it from outside the home (Tailscale or open ports),
+and about reaching the PC over SSH. Facts marked *untested* are general Linux
+behaviour that hasn't been checked on a real install yet.
 
 ## Where everything lives
 
 | Piece | Path | What it does |
 |---|---|---|
 | Install / firewall / config | `install.sh`: `step_sunshine`, `sunshine_firewall`, `sunshine_remote_conf`, `sunshine_remote_adopt`, `step_idle_sleep`, `sunshine_unit`, `ensure_sunshine` | Installs the package, writes `sunshine.conf` lines, opens ufw, enables the user unit. |
+| Tailscale (v29) | `install.sh`: `remote_by_tailscale` / `remote_by_ports`, `step_tailscale`, `tailscale_signin`, `tailscale_howto`, `tailscale_offer`, `tailscale_status`, `tailscale_port` | Installs and signs in Tailscale, the one-time switch offer in `update`, status for `check`. |
 | Stream start | `bin/sunshine-vd-start` | Virtual display on, real monitors off, sleep blocked. |
 | Stream end | `bin/sunshine-vd-stop` | Real monitors back, virtual display gone, sleep allowed, shell tidied up. |
 | Start at login | `bin/session-start` (run by `hypr/base.lua` via `hl.exec_cmd`) | Starts Sunshine once the shell's tray exists. |
@@ -26,8 +28,16 @@ users with `update` (which replaces `$LIB`) without touching `sunshine.conf`.
 
 Question order: "Set up Sunshine?" (default no, saved as `sunshine` in
 `setup-answers`), then, only with yes, "Stream from outside your home network
-too?" (default no, saved as `sunshine_remote`). Non-interactive:
-`CS_SUNSHINE=yes CS_SUNSHINE_REMOTE=no`.
+too?" (default no, saved as `sunshine_remote`), then, only with yes, "Use
+Tailscale for streaming from outside? (recommended)" (default yes, saved as
+`tailscale`; only saved when asked, so a later yes to remote still defaults
+to Tailscale). Non-interactive: `CS_SUNSHINE=yes CS_SUNSHINE_REMOTE=yes
+CS_TAILSCALE=yes`.
+
+Three modes follow from the answers: home network only; remote through
+Tailscale (`remote_by_tailscale`); remote with open ports
+(`remote_by_ports`, also when `tailscale` is unset, i.e. answers from before
+v29).
 
 `step_sunshine` (install only, not `update`):
 
@@ -43,30 +53,58 @@ too?" (default no, saved as `sunshine_remote`). Non-interactive:
    `wlr` captures straight from Hyprland through the wlroots screencopy
    protocol, so there's no portal screen picker on each start.
 5. `sunshine_remote_conf`, then `sunshine_firewall` (before Sunshine starts,
-   so its first UPnP request gets an answer).
+   so its first UPnP request gets an answer). `sunshine_remote_conf` appends
+   `upnp = enabled` (open ports, only if there's no `upnp =` line) or deletes
+   exactly the line `upnp = enabled` (Tailscale); a hand-written variant
+   such as `upnp=enabled` is left alone.
 6. Finds the unit name with `sunshine_unit` (`pacman -Qlq sunshine`, the
    first `systemd/user/*.service`; the name has changed between releases),
    then `systemctl --user enable`, and `restart` if run inside Hyprland.
 7. Prints how to finish: `https://localhost:47990`, create the login, pair
-   each device with its PIN. With remote on, also the ports to forward by
+   each device with its PIN. With open ports, also the ports to forward by
    hand if UPnP fails.
+
+Then `step_tailscale` (Tailscale mode only): installs `tailscale` (official
+`extra`, also in CachyOS's repos), `systemctl enable --now tailscaled`, and
+`tailscale_signin`. That waits up to 10 s for tailscaled to answer, then:
+`Running` → nothing; `Stopped` → `sudo tailscale up --timeout=1m`; anything
+else → explains, then `sudo tailscale up --qr --timeout=10m` (link + QR
+code; skipped with `--yes` or no tty). Then `tailscale_howto` prints the
+Tailscale IPv4 address, the phone steps and, if key expiry is on, its date
+and how to turn it off.
 
 `update`:
 
 - `sunshine_remote_adopt`: for installs older than v15, if ufw has a rule
   commented `Sunshine from anywhere`, records `sunshine_remote=yes`.
 - With Sunshine and remote both yes (the answer may have just arrived from a
-  pulled private repo): re-runs `sunshine_firewall`, `sunshine_remote_conf`
-  and `step_idle_sleep`. All three are safe to repeat.
+  pulled private repo): `tailscale_offer`, `step_tailscale --quiet`, then
+  `sunshine_firewall`, `sunshine_remote_conf` and `step_idle_sleep`. All are
+  safe to repeat. Tailscale comes before the firewall so a switch is working
+  before the open ports close.
+- `tailscale_offer` (v29): when remote is yes and there's no `tailscale`
+  answer, asks once "Switch streaming from outside to Tailscale?" with
+  default **no**, so pressing Enter never closes ports that work. The answer
+  is saved either way. With `--yes` and no `CS_TAILSCALE` it asks nothing and
+  saves nothing (asked at the next interactive update).
+- `step_tailscale --quiet` prints nothing when Tailscale is installed,
+  enabled and `Running`. A deliberate `tailscale down` is undone by the next
+  update while the answer is yes.
+- `sunshine.conf` changes (UPnP off) take effect at Sunshine's next start.
+  `update` doesn't restart Sunshine, because a restart mid-stream skips the
+  `undo` command and leaves the monitors off.
 - `restart_shell` calls `ensure_sunshine`, because killing the shell kills
   Sunshine's tray and Sunshine with it.
 - Over SSH (no `HYPRLAND_INSTANCE_SIGNATURE`), `in_session` is false, so the
   shell restart, `ensure_sunshine` and the unit restart are all skipped.
 
 `check` (Sunshine section): package present, `sunshine-vd-start` in
-`sunshine.conf`, unit active, a NOTE when remote is on, "a stream is running
-now" if `sunshine_vd` exists, otherwise no leftover `sunshine_vd.lua`, and a
-NOTE if remote is on but idle sleep would still fire on mains power.
+`sunshine.conf`, unit active, a NOTE when remote uses open ports, "a stream
+is running now" if `sunshine_vd` exists, otherwise no leftover
+`sunshine_vd.lua`, and a NOTE if remote is on but idle sleep would still fire
+on mains power. In Tailscale mode: package, `tailscaled` active, state
+`Running` (FAIL otherwise, with `sudo tailscale up`), and a NOTE with the
+sign-in's expiry date while key expiry is on.
 
 ## Start-up order (the tray problem)
 
@@ -212,19 +250,32 @@ stale file can't black out the monitors.
 
 Sunshine's standard ports: TCP 47984, 47989, 48010 and UDP 47998–48000,
 48002, 48010 (`SUNSHINE_TCP` / `SUNSHINE_UDP` in `install.sh`). The web UI on
-**47990 is never opened**, so it's only reachable from the PC itself (or
-through an SSH tunnel, below).
+**47990 is never opened** in ufw, so on the LAN it's only reachable from the
+PC itself (or through an SSH tunnel, below). Over Tailscale it *is*
+reachable (see "Tailscale").
 
 `sunshine_firewall` does nothing unless `ufw` is active. Otherwise:
 
-- Always: allow both port sets from `192.168.0.0/16`, `10.0.0.0/8` and
-  `172.16.0.0/12`, commented `Sunshine`.
-- Remote yes: also allow them from anywhere, commented
+- Always: allow both port sets from `HOME_NETS` (`192.168.0.0/16`,
+  `10.0.0.0/8`, `172.16.0.0/12`), commented `Sunshine`.
+- Remote yes (either mode): UDP **from** port 1900 on the private ranges for
+  UPnP replies. UPnP doesn't work without that rule: the router's SSDP
+  answer comes from port 1900 and ufw drops it otherwise. Tailscale needs it
+  too, because tailscaled maps its own port on the router with UPnP (or
+  NAT-PMP/PCP, whose replies conntrack lets through anyway).
+- Open ports: also allow both sets from anywhere, commented
   `Sunshine from anywhere` (that comment is what `sunshine_remote_adopt`
-  looks for), plus UDP **from** port 1900 on the private ranges for UPnP
-  replies. UPnP doesn't work without that rule: the router's SSDP answer
-  comes from port 1900 and ufw drops it otherwise.
-- Remote no: deletes the "anywhere" rules, so a yes → no change closes them.
+  looks for). Any other mode deletes those rules, so a change closes them.
+- Tailscale: allow both sets `in on tailscale0` (`TAILSCALE_IF`), commented
+  `Sunshine over Tailscale`, plus Tailscale's own UDP port from anywhere
+  (`tailscale_port`: `PORT=` in `/etc/default/tailscaled`, which Arch's
+  `tailscaled.service` reads; default 41641; 0 means random and is skipped),
+  commented `Tailscale direct connections`. Any other mode deletes the
+  `tailscale0` rules but leaves the port rule and Tailscale itself, which
+  may be in use for other things.
+- All rule forms, add and delete, were checked with ufw's own parser
+  (`ufw.frontend.parse_command`, no root needed): each delete builds the same
+  iptables rule as its add, so it matches. ufw's `--dry-run` needs root.
 - The rules are IPv4 ranges only. Remote over IPv6 would need ufw's
   `IPV6=yes` and v6 rules, and fails anyway if the PC has only a link-local
   v6 address.
@@ -232,9 +283,74 @@ through an SSH tunnel, below).
 `sunshine_remote_conf` appends `upnp = enabled` to `sunshine.conf` only if
 there's no `upnp =` line, so a user's own `upnp = disabled` stays.
 
-Security model for remote: pairing (PIN in the web UI, then a client
-certificate per device) is the only thing keeping strangers out. The README
-names a VPN as the safer alternative.
+Security model for remote with open ports: pairing (PIN in the web UI,
+then a client certificate per device) is the only thing keeping strangers
+out. With Tailscale, only devices signed in to the user's tailnet get to
+Sunshine at all, and pairing still applies on top.
+
+### Tailscale (v29)
+
+Researched 2026-12 against Tailscale's docs (netfilter modes, firewall mode,
+`tailscale up`, key expiry, firewall ports) and Sunshine's `network.cpp`
+docs. Not yet run on a real install: see `testing.md`.
+
+- **Tailscale's traffic bypasses ufw.** In the default netfilter mode `on`,
+  tailscaled puts a `ts-input` jump at the **start** of iptables' INPUT chain,
+  and it accepts everything arriving on `tailscale0`. On CachyOS `iptables`
+  is iptables-nft, the same `filter` table ufw uses, so that accept wins.
+  So every port that listens on all interfaces (Sunshine's web UI 47990,
+  sshd) is reachable from tailnet devices whatever ufw says. Restricting that
+  would need Tailscale ACLs or `--netfilter-mode`, not ufw.
+- **Why the `tailscale0` ufw rules anyway:** tailscaled's default firewall
+  mode is iptables, but `TS_DEBUG_FIREWALL_MODE=nftables` (or `auto` picking
+  nftables) registers its own high-priority nftables chains. In nftables an
+  accept in one base chain doesn't stop another base chain (ufw's) from
+  dropping, so the explicit rules keep Sunshine working then.
+- **Sunshine counts Tailscale as LAN:** `net::lan_ips_v4` includes
+  `100.64.0.0/10`, so with `origin_web_ui_allowed = lan` (the default) the web
+  UI accepts tailnet devices. Useful for pairing a new device from away; it
+  still needs Sunshine's login. Set `origin_web_ui_allowed = pc` to stop it.
+- **Use the IPv4 address in Moonlight.** Sunshine listens on IPv4 only by
+  default (`address_family = ipv4`), and a MagicDNS name may resolve to the
+  IPv6 address first. `tailscale_status ip` picks the IPv4 one.
+- **`tailscale up` with no extra flags.** Flags given to `up` must all be
+  repeated on every later `up`, or the CLI refuses ("requires mentioning all
+  non-default flags"). A beginner following Tailscale's docs types plain
+  `sudo tailscale up`, so the installer sets no non-default flags (`--qr` and
+  `--timeout` aren't settings, so they're fine). No `--operator`: it would let
+  any program running as the user change Tailscale (e.g. `tailscale funnel`)
+  without sudo. No `--accept-dns=false`: CachyOS uses systemd-resolved, so
+  MagicDNS only adds per-link DNS for the tailnet.
+- **Status as a normal user:** `tailscale status --json` works without root
+  on Linux (*expected, untested here*); `tailscale_status` falls back to
+  `sudo -n`. With `--json` it prints JSON and exits 0 even when logged out;
+  it fails with no output only when tailscaled isn't running. Fields used:
+  `BackendState` (`Running`, `NeedsLogin`, `Stopped`, `NoState` at start-up),
+  `Self.TailscaleIPs`, `Self.KeyExpiry` (absent when expiry is disabled).
+  These names come from Tailscale's source (`ipnstate.Status`), not from its
+  docs, which call the format "subject to change".
+- **Key expiry:** 180 days by default; then the PC drops off the tailnet
+  until someone signs it in again. Only the admin console turns it off
+  (Machines → ... → Disable key expiry); there's no CLI way.
+- **Direct vs relay matters for streaming.** When tailscaled can't connect
+  two devices directly it relays through DERP servers, which are TCP and
+  throughput-limited: too slow for a stream. One side with "easy" NAT is
+  enough for a direct path. Mobile carriers' NAT is often "hard", so the PC
+  must be the easy side: the router maps tailscaled's port (UPnP, hence the
+  1900 rule) and ufw must let unsolicited UDP to it in. Without the port rule,
+  conntrack only allows replies to the exact address and port the PC sent
+  to, which a hard NAT on the phone's side changes. `tailscale status` shows
+  `direct` or `relay` per peer; `tailscale ping <device>` shows the path.
+- **Exposure of the port rule:** WireGuard doesn't answer packets that
+  aren't from a known key, so the open UDP port doesn't show up in scans.
+- **Not in the private config repo:** Tailscale's sign-in lives in
+  `/var/lib/tailscale`, so a reinstall signs in again (the installer asks).
+- *Untested:* whether a Moonlight client paired over the LAN keeps its
+  pairing when the PC is added by its Tailscale address (it should match the
+  host's unique ID); whether Sunshine removes its UPnP mappings when it
+  stops (harmless either way, ufw drops the traffic once the anywhere rules
+  are gone); Moonlight's packet size against Tailscale's 1280-byte MTU (if
+  video breaks up over Tailscale only, look here first).
 
 ### Pairing protocol
 
@@ -370,7 +486,18 @@ config repo, never here.
   mirroring the Sunshine rules, e.g.
   `sudo ufw allow from 192.168.0.0/16 to any port 22 proto tcp comment SSH`.
   `sudo ufw status verbose` shows what's there. Don't open SSH to the
-  internet; a VPN is the way to reach it from outside.
+  internet. With Tailscale running, sshd is already reachable from tailnet
+  devices (Tailscale's own accept rule, see "Tailscale"), from anywhere,
+  with no ufw rule needed.
+- **A key on the phone doesn't mean passwords are off.** Arch's
+  `sshd_config.d/99-archlinux.conf` only sets
+  `KbdInteractiveAuthentication no`; `PasswordAuthentication` stays at
+  OpenSSH's default, yes, until a drop-in turns it off. Check with
+  `sudo sshd -T | grep -i passwordauth` (needs root for the host keys).
+  OpenSSH 10 prints these names in mixed case (`PasswordAuthentication no`),
+  older versions in lower case, so match case-insensitively.
+- Don't use `AllowUsers` to narrow SSH to one account: other local accounts
+  may log in over SSH with their own keys.
 - **Stable address:** the phone needs a PC address that doesn't change. A
   DHCP reservation in the router is the simple way. A `<hostname>.local`
   name needs Avahi and `nss-mdns` on the PC (*untested* on CachyOS).

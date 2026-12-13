@@ -4,6 +4,25 @@ What each version of `caelestia-setup` changed, newest first. Install a new
 version with `caelestia-setup update`. Versions before v9 aren't listed here;
 see the git history.
 
+## v29
+
+- Streaming from outside your home network can now go through Tailscale, a
+  private network between your own devices, so Sunshine's ports stay closed
+  to the internet. After "Stream from outside your home network too?", a new
+  install question asks whether to use Tailscale (default yes). The installer
+  installs it, signs this computer in (a link and a QR code to scan), and
+  prints the address to add in Moonlight. The open-ports way is still there
+  for devices that can't run Tailscale.
+- Computers that already stream from outside with open ports are asked once,
+  at the next `caelestia-setup update`, whether to switch (default no).
+  Switching closes Sunshine's ports to the internet again and takes out the
+  `upnp = enabled` line in `sunshine.conf`.
+- With Tailscale, the firewall opens Sunshine's ports to Tailscale devices and
+  Tailscale's own port (UDP 41641) to every address, so a phone on mobile data
+  can connect directly instead of through Tailscale's slower relays.
+- `caelestia-setup check` shows whether Tailscale is installed, running and
+  connected, and when its sign-in expires.
+
 ## v28
 
 - `caelestia-setup update` now also rebuilds the shell's AUR packages when an

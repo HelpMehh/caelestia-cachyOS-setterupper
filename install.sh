@@ -29,8 +29,8 @@
 #   5. replaces CachyOS's Noctalia shell and login screen
 #
 # Answers can be given up front, for unattended runs:
-#   CS_BROWSER=chrome CS_SUNSHINE=yes CS_SUNSHINE_REMOTE=no CS_LOCK_AT_BOOT=no \
-#       CS_LOCK_FACE=yes CS_COMPONENTS=nvim \
+#   CS_BROWSER=chrome CS_SUNSHINE=yes CS_SUNSHINE_REMOTE=yes CS_TAILSCALE=yes \
+#       CS_LOCK_AT_BOOT=no CS_LOCK_FACE=yes CS_COMPONENTS=nvim \
 #       bash install.sh --yes
 #
 # Nothing personal lives in this repository. Your own settings are the files
@@ -358,7 +358,25 @@ preflight() {
 # Questions
 # ---------------------------------------------------------------------------
 
-BROWSER="" SUNSHINE="" SUNSHINE_REMOTE="" LOCK_AT_BOOT="" LOCK_FACE="" COMPONENTS=""
+BROWSER="" SUNSHINE="" SUNSHINE_REMOTE="" TAILSCALE="" LOCK_AT_BOOT="" LOCK_FACE="" COMPONENTS=""
+
+# How Sunshine is reached from outside the home network: through Tailscale,
+# or with its ports opened to the whole internet.
+remote_by_tailscale() { [[ "$SUNSHINE" == yes && "$SUNSHINE_REMOTE" == yes && "$TAILSCALE" == yes ]]; }
+remote_by_ports()     { [[ "$SUNSHINE" == yes && "$SUNSHINE_REMOTE" == yes && "$TAILSCALE" != yes ]]; }
+
+explain_tailscale() {
+    cat >/dev/tty <<'EOF'
+
+ Tailscale is a private network between your own devices. With it, Sunshine's
+ ports stay closed to the internet: only devices signed in to your Tailscale
+ account can reach this computer. It needs a free Tailscale account and the
+ Tailscale app on each phone or computer you stream to.
+ Without it, Sunshine's ports are opened to the whole internet, and its
+ pairing PIN is what keeps strangers out. That also works for devices that
+ can't run Tailscale (some TVs).
+EOF
+}
 
 ask_questions() {
     log "A few questions"
@@ -416,11 +434,21 @@ EOF
                 cat >/dev/tty <<'EOF'
 
  Streaming from outside your home (over mobile data, or from another house)
- needs Sunshine's ports opened to the whole internet; its pairing PIN is then
- what keeps strangers out. "no" keeps them open to your home network only.
+ works through Tailscale (the next question) or by opening Sunshine's ports to
+ the internet. "no" keeps Sunshine to your home network only.
 EOF
             fi
             SUNSHINE_REMOTE=$(ask_yn "Stream from outside your home network too?" "$def")
+        fi
+    fi
+    TAILSCALE=no
+    if [[ "$SUNSHINE_REMOTE" == yes ]]; then
+        if [[ -n "${CS_TAILSCALE:-}" ]]; then
+            is_yes "$CS_TAILSCALE" && TAILSCALE=yes || TAILSCALE=no
+        else
+            def=$(answer_get tailscale); def=${def:-yes}
+            (( ASSUME_YES )) || explain_tailscale
+            TAILSCALE=$(ask_yn "Use Tailscale for streaming from outside? (recommended)" "$def")
         fi
     fi
 
@@ -486,6 +514,8 @@ EOF
     answer_set browser "$BROWSER"
     answer_set sunshine "$SUNSHINE"
     answer_set sunshine_remote "$SUNSHINE_REMOTE"
+    # Only when it was asked, so a later "yes" from outside still defaults to Tailscale.
+    if [[ "$SUNSHINE_REMOTE" == yes ]]; then answer_set tailscale "$TAILSCALE"; fi
     answer_set lock_at_boot "$LOCK_AT_BOOT"
     answer_set lock_face "$LOCK_FACE"
     answer_set components "$COMPONENTS"
@@ -501,8 +531,11 @@ show_plan() {
     fi
     info "- add the lock-screen video, keyring unlock and monitor fixes to the shell"
     info "- browser: $BROWSER"
-    if [[ "$SUNSHINE" == yes && "$SUNSHINE_REMOTE" == yes ]]; then
-        info "- Sunshine: yes, reachable from outside your home network"
+    if remote_by_tailscale; then
+        info "- Sunshine: yes, reachable from outside your home network through Tailscale"
+        info "  (installs Tailscale; you sign this computer in to your Tailscale account)"
+    elif remote_by_ports; then
+        info "- Sunshine: yes, reachable from outside your home network (ports open to the internet)"
     else
         info "- Sunshine: $SUNSHINE"
     fi
@@ -1420,47 +1453,84 @@ d.setdefault('theme', {})['enableChromium'] = False"
 }
 
 # Sunshine's ports, as ufw writes them. The settings page (47990) is not among
-# them: it stays reachable from this computer only.
+# them: on the home network it stays reachable from this computer only.
 SUNSHINE_TCP=47984,47989,48010
 SUNSHINE_UDP=47998:48000,48002,48010
 SUNSHINE_ANYWHERE='Sunshine from anywhere'
+SUNSHINE_TAILSCALE='Sunshine over Tailscale'
+# The address ranges home networks use.
+HOME_NETS=(192.168.0.0/16 10.0.0.0/8 172.16.0.0/12)
+# Tailscale's network interface (its standard name).
+TAILSCALE_IF=tailscale0
 
 # Opens the firewall for Sunshine: always for home-network addresses, and for
-# every address when streaming from outside was chosen. Safe to repeat.
+# streaming from outside either for your Tailscale devices or for every
+# address. Safe to repeat; a changed answer closes what's no longer needed.
 sunshine_firewall() {
     systemctl is-active --quiet ufw 2>/dev/null || return 0
-    local net
-    for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+    local net port
+    for net in "${HOME_NETS[@]}"; do
         sudo ufw allow from "$net" to any port "$SUNSHINE_TCP" proto tcp comment 'Sunshine' >/dev/null
         sudo ufw allow from "$net" to any port "$SUNSHINE_UDP" proto udp comment 'Sunshine' >/dev/null
     done
 
     if [[ "$SUNSHINE_REMOTE" == yes ]]; then
-        sudo ufw allow "$SUNSHINE_TCP/tcp" comment "$SUNSHINE_ANYWHERE" >/dev/null
-        sudo ufw allow "$SUNSHINE_UDP/udp" comment "$SUNSHINE_ANYWHERE" >/dev/null
-        # Sunshine asks the router to pass its ports on (UPnP). The router's
-        # answer comes back from port 1900 and the firewall would drop it.
-        for net in 192.168.0.0/16 10.0.0.0/8 172.16.0.0/12; do
+        # Sunshine (open ports) or Tailscale asks the router to pass a port on
+        # (UPnP). The router's answer comes back from port 1900 and the
+        # firewall would drop it.
+        for net in "${HOME_NETS[@]}"; do
             sudo ufw allow proto udp from "$net" port 1900 comment 'UPnP replies from the router' >/dev/null
         done
-        info "firewall: Sunshine's ports opened for every address (pairing protects it)"
+    fi
+
+    if remote_by_ports; then
+        sudo ufw allow "$SUNSHINE_TCP/tcp" comment "$SUNSHINE_ANYWHERE" >/dev/null
+        sudo ufw allow "$SUNSHINE_UDP/udp" comment "$SUNSHINE_ANYWHERE" >/dev/null
     else
-        # Chosen "no" after an earlier "yes": close them again.
         sudo ufw delete allow "$SUNSHINE_TCP/tcp" >/dev/null 2>&1 || true
         sudo ufw delete allow "$SUNSHINE_UDP/udp" >/dev/null 2>&1 || true
-        info "firewall: Sunshine's ports opened for home-network addresses only"
+    fi
+
+    if remote_by_tailscale; then
+        # Tailscale lets traffic from your devices past ufw by itself, but not
+        # in its nftables mode; these rules keep Sunshine reachable then too.
+        sudo ufw allow in on "$TAILSCALE_IF" to any port "$SUNSHINE_TCP" proto tcp comment "$SUNSHINE_TAILSCALE" >/dev/null
+        sudo ufw allow in on "$TAILSCALE_IF" to any port "$SUNSHINE_UDP" proto udp comment "$SUNSHINE_TAILSCALE" >/dev/null
+        # Tailscale's own port, open to every address, lets a phone on mobile
+        # data connect to this computer directly rather than through
+        # Tailscale's relays, which are too slow for streaming. Only
+        # Tailscale's encrypted traffic is accepted there; anything else gets
+        # no answer at all.
+        port=$(tailscale_port)
+        if [[ "$port" != 0 ]]; then
+            sudo ufw allow "$port/udp" comment 'Tailscale direct connections' >/dev/null
+        fi
+        info "firewall: Sunshine's ports opened for home-network addresses and your Tailscale devices"
+    else
+        sudo ufw delete allow in on "$TAILSCALE_IF" to any port "$SUNSHINE_TCP" proto tcp >/dev/null 2>&1 || true
+        sudo ufw delete allow in on "$TAILSCALE_IF" to any port "$SUNSHINE_UDP" proto udp >/dev/null 2>&1 || true
+        if remote_by_ports; then
+            info "firewall: Sunshine's ports opened for every address (pairing protects it)"
+        else
+            info "firewall: Sunshine's ports opened for home-network addresses only"
+        fi
     fi
 }
 
-# Streaming from outside also needs the router to pass Sunshine's ports on.
-# Sunshine can ask the router itself; switch that on unless it was set already.
+# With open ports, the router must pass Sunshine's ports on. Sunshine can ask
+# the router itself (UPnP); switch that on unless it was set already. Through
+# Tailscale nothing needs passing on, so that line is taken out again.
 sunshine_remote_conf() {
-    [[ "$SUNSHINE_REMOTE" == yes ]] || return 0
     local conf="$CONFIG_HOME/sunshine/sunshine.conf"
     [[ -f "$conf" ]] || return 0
-    if ! grep -q '^upnp *=' "$conf"; then
-        printf '%s\n' 'upnp = enabled' >> "$conf"
-        info "sunshine.conf: upnp = enabled (Sunshine asks the router to pass its ports on)"
+    if remote_by_ports; then
+        if ! grep -q '^upnp *=' "$conf"; then
+            printf '%s\n' 'upnp = enabled' >> "$conf"
+            info "sunshine.conf: upnp = enabled (Sunshine asks the router to pass its ports on)"
+        fi
+    elif remote_by_tailscale && grep -qx 'upnp = enabled' "$conf"; then
+        sed -i '/^upnp = enabled$/d' "$conf"
+        info "sunshine.conf: UPnP off, the router needn't pass Sunshine's ports on (from Sunshine's next start)"
     fi
 }
 
@@ -1517,10 +1587,150 @@ step_sunshine() {
 
     info "Finish in a browser: open https://localhost:47990 (accept the certificate warning),"
     info "create Sunshine's username and password, then pair each device with its PIN."
-    if [[ "$SUNSHINE_REMOTE" == yes ]]; then
+    if remote_by_ports; then
         info "From outside, connect to your home's public address. If that fails, the router is"
         info "not passing the ports on by itself: forward TCP ${SUNSHINE_TCP//,/, } and"
         info "UDP 47998, 47999, 48000, 48002, 48010 to this computer in the router's settings."
+    fi
+}
+
+# ---------------------------------------------------------------------------
+# Tailscale: streaming from outside without opening Sunshine to the internet
+#
+# Tailscale joins your own devices into one private network, on top of
+# whatever connection each one has. From outside, Moonlight connects to this
+# computer's Tailscale address, and only devices signed in to the same
+# Tailscale account get through. Each computer signs in once, in a browser.
+# ---------------------------------------------------------------------------
+
+# The UDP port tailscaled listens on. Arch's service reads it from
+# /etc/default/tailscaled; 0 there means a random one.
+tailscale_port() {
+    local port=""
+    if [[ -r /etc/default/tailscaled ]]; then
+        port=$(sed -n 's/^PORT="\{0,1\}\([0-9]\{1,5\}\)"\{0,1\}[[:space:]]*$/\1/p' /etc/default/tailscaled | tail -n 1)
+    fi
+    printf '%s' "${port:-41641}"
+}
+
+# tailscale_status FIELD -> one value from Tailscale's status, or nothing:
+#   state   Running, NeedsLogin, Stopped... (nothing if tailscaled isn't running)
+#   ip      this computer's Tailscale IPv4 address (Sunshine listens on IPv4)
+#   expiry  the day its sign-in runs out (nothing when key expiry is off)
+tailscale_status() {
+    command -v tailscale >/dev/null || return 0
+    { tailscale status --json 2>/dev/null || sudo -n tailscale status --json 2>/dev/null || true; } | python3 -c '
+import json, sys
+try:
+    s = json.load(sys.stdin)
+except ValueError:
+    sys.exit()
+me = s.get("Self") or {}
+field = sys.argv[1]
+if field == "state":
+    print(s.get("BackendState") or "")
+elif field == "ip":
+    print(next((a for a in me.get("TailscaleIPs") or [] if "." in a), ""))
+elif field == "expiry":
+    print((me.get("KeyExpiry") or "")[:10])
+' "$1"
+}
+
+# Installs Tailscale and signs this computer in. With --quiet (update), says
+# nothing when all of that is already done.
+step_tailscale() {
+    remote_by_tailscale || return 0
+    if [[ "${1:-}" == --quiet ]] && installed tailscale \
+        && systemctl is-enabled --quiet tailscaled.service 2>/dev/null \
+        && [[ "$(tailscale_status state)" == Running ]]; then
+        return 0
+    fi
+    log "Tailscale"
+    if ! installed tailscale; then
+        if ! pacman -Si tailscale >/dev/null 2>&1; then
+            warn "No 'tailscale' package in this system's repositories; streaming from outside won't work."
+            return 0
+        fi
+        pac_install tailscale
+    fi
+    if ! sudo systemctl enable --now tailscaled.service >/dev/null 2>&1; then
+        warn "Could not start Tailscale's service; see: systemctl status tailscaled"
+        return 0
+    fi
+    tailscale_signin
+}
+
+tailscale_signin() {
+    local state tries=0
+    state=$(tailscale_status state)
+    # Just after it starts, tailscaled takes a moment to answer.
+    while [[ -z "$state" || "$state" == NoState ]] && (( tries < 20 )); do
+        sleep 0.5
+        tries=$((tries + 1))
+        state=$(tailscale_status state)
+    done
+
+    if [[ "$state" == Stopped ]]; then
+        info "Tailscale is switched off on this computer; switching it on"
+        sudo tailscale up --timeout=1m || true
+    elif [[ "$state" != Running ]]; then
+        if (( ASSUME_YES )) || [[ ! -r /dev/tty ]]; then
+            info "Tailscale is installed, but this computer isn't signed in yet: sudo tailscale up"
+            return 0
+        fi
+        cat >/dev/tty <<'EOF'
+
+ Sign this computer in to Tailscale: open the link below in a browser, or scan
+ the code with your phone's camera, and sign in. Signing in the first time
+ creates your free Tailscale account. Use the same account on every device
+ you stream to. (This waits up to 10 minutes.)
+EOF
+        sudo tailscale up --qr --timeout=10m || true
+    fi
+
+    if [[ "$(tailscale_status state)" != Running ]]; then
+        warn "This computer isn't connected to Tailscale, so streaming from outside won't work yet."
+        warn "Sign in any time with: sudo tailscale up"
+        return 0
+    fi
+    tailscale_howto
+}
+
+tailscale_howto() {
+    local ip expiry
+    ip=$(tailscale_status ip)
+    expiry=$(tailscale_status expiry)
+    info "Tailscale: connected. This computer's Tailscale address: ${ip:-(see: tailscale ip -4)}"
+    info "On each phone or computer you stream to, install the Tailscale app and sign in with"
+    info "the same account. In Moonlight, add a PC (the + button) with the address above."
+    info "A device that's already paired should stay paired; if it asks, pair it as usual."
+    if [[ -n "$expiry" ]]; then
+        info "Tailscale signs this computer out on $expiry. To keep it signed in, open"
+        info "https://login.tailscale.com/admin/machines, click the ... next to this computer"
+        info "and choose \"Disable key expiry\"."
+    fi
+}
+
+# For computers that already stream from outside with open ports: ask once
+# whether to switch to Tailscale. The answer is kept, so it isn't asked again.
+tailscale_offer() {
+    [[ "$SUNSHINE" == yes && "$SUNSHINE_REMOTE" == yes && -z "$(answer_get tailscale)" ]] || return 0
+    if [[ -n "${CS_TAILSCALE:-}" ]]; then
+        is_yes "$CS_TAILSCALE" && TAILSCALE=yes || TAILSCALE=no
+    elif (( ASSUME_YES )) || [[ ! -r /dev/tty ]]; then
+        return 0  # asked at the next update run from a terminal
+    else
+        log "Streaming from outside your home network"
+        explain_tailscale
+        printf '\n Sunshine'"'"'s ports are open to the internet now. Switching closes them.\n' >/dev/tty
+        TAILSCALE=$(ask_yn "Switch streaming from outside to Tailscale?" no)
+    fi
+    answer_set tailscale "$TAILSCALE"
+    if [[ "$TAILSCALE" == yes ]]; then
+        info "Next: Tailscale is set up, then Sunshine's ports are closed to the internet."
+    else
+        info "Kept as it is. To switch later, change tailscale=no to tailscale=yes in"
+        info "$ANSWERS, then run caelestia-setup update."
     fi
 }
 
@@ -1824,6 +2034,10 @@ EOF
     [[ "$SUNSHINE" == yes ]] && cat <<'EOF'
    [ ] Sunshine: https://localhost:47990 opens; a paired device can stream;
        your monitors switch off during the stream and come back after it.
+EOF
+    remote_by_tailscale && cat <<'EOF'
+   [ ] From outside: with the phone on mobile data (Wi-Fi off) and Tailscale
+       on, Moonlight streams from this computer's Tailscale address.
 EOF
     wants_mybudget && cat <<'EOF'
    [ ] Super+B opens MyBudget (the first time, it helps you set up a budget);
@@ -2377,6 +2591,7 @@ mode_install() {
     step_browser
     step_settings_apps
     step_sunshine
+    step_tailscale
     step_idle_sleep
     step_thunar
     step_swappy
@@ -2490,7 +2705,12 @@ update_finish() {
     step_mybudget
     # A restored or pulled answer may ask for Sunshine from outside.
     SUNSHINE_REMOTE=$(answer_get sunshine_remote)
+    TAILSCALE=$(answer_get tailscale)
     if [[ "$SUNSHINE" == yes && "$SUNSHINE_REMOTE" == yes ]]; then
+        tailscale_offer
+        # Before the firewall, so that a switch to Tailscale is working by the
+        # time the open ports close.
+        step_tailscale --quiet
         sunshine_firewall >/dev/null
         sunshine_remote_conf
         step_idle_sleep
@@ -2514,6 +2734,7 @@ check() { local desc=$1; shift; if "$@" >/dev/null 2>&1; then pass "$desc"; else
 mode_check() {
     CHECK_FAILS=0
     BROWSER=$(answer_get browser); SUNSHINE=$(answer_get sunshine); LOCK_AT_BOOT=$(answer_get lock_at_boot)
+    SUNSHINE_REMOTE=$(answer_get sunshine_remote); TAILSCALE=$(answer_get tailscale)
 
     echo "Caelestia"
     check "caelestia command installed" command -v caelestia
@@ -2663,8 +2884,9 @@ assert c['theme']['enableChromium'] is False"
             local unit
             unit=$(sunshine_unit)
             check "Sunshine's service is running (${unit:-service not found})" systemctl --user is-active "${unit:-sunshine.service}"
-            if [[ "$(answer_get sunshine_remote)" == yes ]]; then
-                note "streaming from outside your home network is on (Sunshine's ports are open to every address)"
+            if remote_by_ports; then
+                note "streaming from outside your home network is on (Sunshine's ports are open to every address;"
+                note "Tailscale keeps them closed: set tailscale=yes in setup-answers, then caelestia-setup update)"
             fi
             if hyprctl monitors 2>/dev/null | grep -q '^Monitor sunshine_vd'; then
                 note "a stream is running now"
@@ -2676,6 +2898,22 @@ assert c['theme']['enableChromium'] is False"
             note "this PC still goes to sleep when idle while plugged in, and can't be reached from"
             note "outside then. To keep it awake, add \"inhibitWhenCharging\": true to the sleep"
             note "entry under general.idle.timeouts in shell.json."
+        fi
+        if remote_by_tailscale; then
+            check "Tailscale installed (streaming from outside goes through it)" installed tailscale
+            check "Tailscale's service is running" systemctl is-active tailscaled.service
+            local ts_state ts_expiry
+            ts_state=$(tailscale_status state)
+            if [[ "$ts_state" == Running ]]; then
+                pass "this computer is connected to Tailscale ($(tailscale_status ip))"
+            else
+                fail "this computer isn't connected to Tailscale (${ts_state:-no answer}): sudo tailscale up"
+            fi
+            ts_expiry=$(tailscale_status expiry)
+            if [[ -n "$ts_expiry" ]]; then
+                note "Tailscale signs this computer out on $ts_expiry; to stop that, choose \"Disable key expiry\""
+                note "for it at https://login.tailscale.com/admin/machines"
+            fi
         fi
     fi
 
