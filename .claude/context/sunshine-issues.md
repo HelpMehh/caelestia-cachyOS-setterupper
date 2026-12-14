@@ -51,6 +51,12 @@ ls -lt ~/.cache/hyprland/ | head
 
 ## Reports
 
+### 2026-12-14: "can't be reached" over Tailscale after a phone restart
+
+Solved: the phone's Tailscale app wasn't connected after the restart.
+Opening it fixed it. See "The phone must be on the tailnet" in
+`sunshine.md`.
+
 ### 2026-12-07: everything worked
 
 New phone in use. With the PC on the lock screen:

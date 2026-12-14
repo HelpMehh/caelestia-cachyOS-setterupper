@@ -4,6 +4,14 @@ What each version of `caelestia-setup` changed, newest first. Install a new
 version with `caelestia-setup update`. Versions before v9 aren't listed here;
 see the git history.
 
+## v30
+
+- The Tailscale instructions (README and installer) now say that Moonlight
+  may ask for the PIN once when the computer is added by its Tailscale
+  address, and that the phone's Tailscale app must be connected: after a
+  phone restart Android doesn't always reconnect it, and Moonlight then
+  says the computer can't be reached.
+
 ## v29
 
 - Streaming from outside your home network can now go through Tailscale, a

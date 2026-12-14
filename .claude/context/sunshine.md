@@ -322,7 +322,7 @@ docs. Not yet run on a real install: see `testing.md`.
   without sudo. No `--accept-dns=false`: CachyOS uses systemd-resolved, so
   MagicDNS only adds per-link DNS for the tailnet.
 - **Status as a normal user:** `tailscale status --json` works without root
-  on Linux (*expected, untested here*); `tailscale_status` falls back to
+  on Linux (confirmed 2026-12); `tailscale_status` still falls back to
   `sudo -n`. With `--json` it prints JSON and exits 0 even when logged out;
   it fails with no output only when tailscaled isn't running. Fields used:
   `BackendState` (`Running`, `NeedsLogin`, `Stopped`, `NoState` at start-up),
@@ -341,13 +341,28 @@ docs. Not yet run on a real install: see `testing.md`.
   conntrack only allows replies to the exact address and port the PC sent
   to, which a hard NAT on the phone's side changes. `tailscale status` shows
   `direct` or `relay` per peer; `tailscale ping <device>` shows the path.
+  Confirmed 2026-12: with the port rule in place, a phone on mobile data
+  connected `direct` to a public address.
 - **Exposure of the port rule:** WireGuard doesn't answer packets that
   aren't from a known key, so the open UDP port doesn't show up in scans.
 - **Not in the private config repo:** Tailscale's sign-in lives in
   `/var/lib/tailscale`, so a reinstall signs in again (the installer asks).
-- *Untested:* whether a Moonlight client paired over the LAN keeps its
-  pairing when the PC is added by its Tailscale address (it should match the
-  host's unique ID); whether Sunshine removes its UPnP mappings when it
+- **Pairing:** Artemis asked for the PIN when the PC was added by its
+  Tailscale address (2026-12), so don't promise a paired phone stays
+  paired. The PIN can be entered from the phone itself at
+  `https://<tailscale address>:47990`.
+- **The phone must be on the tailnet** (seen 2026-12-14, confirmed). After
+  a phone restart, Android doesn't reliably switch the Tailscale VPN back on
+  (Always-on VPN helps on some phones; forum reports are mixed), and only
+  one VPN runs at a time.
+  Moonlight then says the PC can't be reached, or that the ports aren't
+  allowed through the firewall, exactly as if the PC side were broken.
+  Check it from the PC first: `tailscale status` shows each device as
+  online or `offline`, and
+  `curl -s http://(tailscale ip -4):47989/serverinfo` (fish) shows whether
+  Sunshine answers on the Tailscale address. Both work from the sandbox
+  user too.
+- *Untested:* whether Sunshine removes its UPnP mappings when it
   stops (harmless either way, ufw drops the traffic once the anywhere rules
   are gone); Moonlight's packet size against Tailscale's 1280-byte MTU (if
   video breaks up over Tailscale only, look here first).

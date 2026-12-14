@@ -1703,7 +1703,9 @@ tailscale_howto() {
     info "Tailscale: connected. This computer's Tailscale address: ${ip:-(see: tailscale ip -4)}"
     info "On each phone or computer you stream to, install the Tailscale app and sign in with"
     info "the same account. In Moonlight, add a PC (the + button) with the address above."
-    info "A device that's already paired should stay paired; if it asks, pair it as usual."
+    info "It may ask for the PIN once, even if the device was paired at home."
+    info "Moonlight only gets through while the Tailscale app is connected: after a phone"
+    info "restarts, open the app and check, as Android doesn't always reconnect it by itself."
     if [[ -n "$expiry" ]]; then
         info "Tailscale signs this computer out on $expiry. To keep it signed in, open"
         info "https://login.tailscale.com/admin/machines, click the ... next to this computer"

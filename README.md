@@ -117,8 +117,17 @@ time creates a free account. Then, on each phone or computer you stream to:
 1. Install the Tailscale app and sign in with the same account.
 2. In Moonlight, add a PC (the **+** button) with this computer's Tailscale
    address (`100.x.y.z`; the installer prints it, and `tailscale ip -4` shows
-   it again). A device that's already paired should stay paired; if it asks,
-   pair it as usual.
+   it again). It may ask for the PIN once, even if the phone was paired at
+   home. Away from home, you can type the PIN into the phone's browser at
+   `https://100.x.y.z:47990` (the same address, with Sunshine's login).
+
+Moonlight only reaches this computer while the Tailscale app is connected.
+After the phone restarts, open the app and check that it's connected:
+Android doesn't always switch it back on by itself. Android's "Always-on
+VPN" setting for Tailscale helps on some phones. Android runs one VPN at a
+time, so another VPN app switches Tailscale off. If Moonlight says the
+computer can't be reached, or that the ports aren't allowed through the
+firewall, check this first.
 
 Tailscale signs a computer out after 180 days unless you switch that off. In
 [Tailscale's admin page](https://login.tailscale.com/admin/machines), click

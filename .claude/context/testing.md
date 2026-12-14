@@ -49,10 +49,12 @@ to restore.
   one-time switch offer in `update` (yes and default no) and the `check`
   lines were tested with `sudo`, `systemctl`, `pacman` and `tailscale`
   stubbed out, and every ufw rule form was parsed with ufw's own parser.
-  Still to see for real: `tailscale status --json` as a normal user, the
-  sign-in link and QR code, a phone on mobile data streaming at the
-  Tailscale address (`direct` in `tailscale status`), an already-paired
-  phone staying paired, the open-ports rules and `upnp = enabled` gone after
+  On the real machine (2026-12-14): a phone on mobile data paired and
+  streamed at the Tailscale address over a `direct` connection, and
+  `tailscale status --json` works as a normal user. Artemis asked for the
+  PIN when the PC was added by its Tailscale address. After a phone restart
+  the phone's Tailscale app had to be opened again before it could connect.
+  Still to see: the open-ports rules and `upnp = enabled` gone after
   switching, and `check` while signed out.
 
 ## Bugs found by fresh installs
