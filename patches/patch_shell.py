@@ -45,8 +45,12 @@ OUR_MARKS = (
 ADDED_FILES = (
     ("LockExtras.qml", "services"),
     ("LockVideo.qml", "modules/lock"),
-    ("FaceImage.qml", "components/images"),
 )
+# Added by animated_face() rather than add_files(): only a new enough shell
+# can use it.
+FACE_IMAGE = "components/FaceImage.qml"
+# Where versions up to v30 put the one for shells before 2.6.
+OLD_FACE_IMAGE = "components/images/FaceImage.qml"
 
 
 class Patcher:
@@ -83,6 +87,8 @@ class Patcher:
             shutil.rmtree(self.orig)
         for name, dest_dir in ADDED_FILES:
             (self.shell / dest_dir / name).unlink(missing_ok=True)
+        for rel in (FACE_IMAGE, OLD_FACE_IMAGE):
+            (self.shell / rel).unlink(missing_ok=True)
 
         leftovers = [
             str(f.relative_to(self.shell))
@@ -254,24 +260,43 @@ class Patcher:
 
     def animated_face(self) -> None:
         """~/.face can be an animated GIF or WebP: the lock screen and the
-        dashboard show it through FaceImage.qml (added above), which plays
-        animated pictures and passes still ones on to CachingImage."""
+        dashboard show it through FaceImage.qml, which plays animated
+        pictures and passes everything else on to the shell's own Visual."""
 
         name = "animated profile picture"
-        if not (self.shell / "components/images/FaceImage.qml").exists():
-            return self.record(name, FAILED, "FaceImage.qml wasn't added")
-        old = "CachingImage {\n"
-        new = f"FaceImage {{ // {MARK}: also plays animated pictures\n"
-        changed = 0
+        files = {}
         for rel in ("modules/lock/center/ProfilePic.qml", "modules/dashboard/dash/User.qml"):
             p = self.shell / rel
             if not p.exists():
                 return self.record(name, FAILED, f"{rel} not found")
-            s = p.read_text()
+            files[p] = p.read_text()
+
+        # Shells before 2.6 show the picture through CachingImage, and the
+        # FaceImage.qml that earlier versions of caelestia-setup put in for
+        # them stays where it is. This one would break them: it needs Visual,
+        # which came with 2.6. A system update that was held back can leave
+        # such a shell in place for a while.
+        if any("import Caelestia.Multimedia" not in s for s in files.values()):
+            return self.record(name, SKIPPED, "caelestia-shell is older than 2.6")
+
+        changed = 0
+        src, dest = self.qml / "FaceImage.qml", self.shell / FACE_IMAGE
+        if not src.exists():
+            return self.record(name, FAILED, f"missing {src}")
+        if not dest.exists() or dest.read_bytes() != src.read_bytes():
+            shutil.copyfile(src, dest)
+            os.chmod(dest, 0o644)
+            changed += 1
+        # The old one needs CachingImage, which 2.6 no longer has.
+        (self.shell / OLD_FACE_IMAGE).unlink(missing_ok=True)
+
+        old = "Visual {\n"
+        new = f"FaceImage {{ // {MARK}: also plays animated pictures\n"
+        for p, s in files.items():
             if "FaceImage {" in s:
                 continue
             if s.count(old) != 1 or "/.face`" not in s:
-                return self.record(name, FAILED, f"{rel} changed upstream")
+                return self.record(name, FAILED, f"{p.relative_to(self.shell)} changed upstream")
             self.write(p, s.replace(old, new, 1))
             changed += 1
 

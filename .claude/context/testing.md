@@ -32,6 +32,22 @@ to restore.
   `--revert` on a copy of the shell. Still to see for real: the lock screen
   and dashboard playing it, the picker offering `.gif`, and memory use.
 
+- v31's animated profile picture for caelestia-shell 2.6 (`Visual`):
+  `FaceImage.qml` was tested headless in Quickshell
+  (`QT_QPA_PLATFORM=offscreen qs -p <dir>`) with the real 2.6 `Visual`:
+  animated GIF and WebP play and fill the shape without being squashed,
+  still GIF/PNG/JPEG/WebP and an MP4 go to `Visual`, and a missing file
+  leaves `ready` false. The whole shell can't run headless (its services need
+  a Wayland panel), so `qs.components` resolving `FaceImage` was checked in a
+  small config instead. The patch, running it again and `--revert` were
+  tested on a clean 2.6 copy, and a 2.5.0 shell patched by v30 was left
+  untouched (reported as skipped). Building a clean copy from
+  `/var/lib/caelestia-setup/orig/` needs care: a saved original can be from
+  an older shell when its patch hasn't run since the upgrade, so only use
+  the ones whose installed file still carries our marks. Still to see for
+  real: the lock screen and dashboard playing it after `caelestia-setup
+  update`.
+
 - v26's option to hide the lock screen's profile picture: the patch, running
   it again and `--revert` were tested on a copy of the shell, and that a
   hidden item in a `ColumnLayout` gives up its room was checked headless with

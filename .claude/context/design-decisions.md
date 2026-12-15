@@ -14,13 +14,23 @@ talking it through with the maintainer.
   `ColumnLayout`, and layouts leave hidden items out (their margins too), so
   the picture's room goes away and the password box moves up. Lock screen
   only: the dashboard's picture doesn't cover the video.
-- Animated profile picture: `qml/FaceImage.qml` replaces `CachingImage` for
-  `~/.face` and only switches to `AnimatedImage` when the file has more than
-  one frame (checked by loading it at 8x8). Not `AnimatedImage` for
-  everything: its `sourceSize` scales to that exact size, squashing
-  non-square pictures, so a big still photo would have to load at full size
-  instead of shrunk like `CachingImage` does. Animated pictures do play at
-  full size, hence the README's "keep it small".
+- Animated profile picture: `qml/FaceImage.qml` (installed into the shell's
+  `components/`) replaces `Visual` for `~/.face` and only switches to
+  `AnimatedImage` when the file has more than one frame (checked by loading
+  it at 8x8). Not `AnimatedImage` for everything: its `sourceSize` scales to
+  that exact size, squashing non-square pictures, so a big still photo would
+  have to load at full size instead of shrunk like `Visual` does. Animated
+  pictures do play at full size, hence the README's "keep it small".
+- `Visual` (caelestia-shell 2.6, `Caelestia.Multimedia`) picks still or video
+  by MIME type: GIF and WebP count as still, so only their first frame shows.
+  It can play a video `~/.face`, but the profile picture never sets
+  `playing`, so a video shows a still frame. Shells before 2.6 used
+  `CachingImage`, which 2.6 removed. v24-v30 put a `CachingImage`-based
+  `FaceImage.qml` in `components/images/`. The patch only installs the new
+  one when both target files import `Caelestia.Multimedia`, and deletes the
+  old one at that point. Otherwise an update that skips the system upgrade
+  (Qt check) would pair the new file with an old, already-patched shell and
+  break the lock screen's picture.
 - Lock video volume (`lock.videoVolume`, 0-100) is cubed before it goes to
   Qt's `AudioOutput.volume`. Qt's volume is linear amplitude, while
   PipeWire/PulseAudio sliders are cubic, so a plain `/100` made 50 sound

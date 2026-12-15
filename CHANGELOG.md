@@ -4,6 +4,19 @@ What each version of `caelestia-setup` changed, newest first. Install a new
 version with `caelestia-setup update`. Versions before v9 aren't listed here;
 see the git history.
 
+## v31
+
+- The animated profile picture works again with caelestia-shell 2.6. The
+  shell now shows `~/.face` through its new `Visual` component, which still
+  shows only the first frame of a GIF or WebP, and our addition no longer
+  fit: `caelestia-setup check` reported "animated profile picture no longer
+  fits". It now builds on `Visual`. Still pictures and a missing picture look
+  exactly as the shell shows them.
+- An older shell is left alone. If the system update is held back and the
+  shell is still older than 2.6, the previous version of the addition keeps
+  working, and `check` reports the new one as skipped until the shell is
+  updated.
+
 ## v30
 
 - The Tailscale instructions (README and installer) now say that Moonlight
